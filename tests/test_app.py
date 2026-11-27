@@ -12,6 +12,8 @@ import domain as d
 import f1_api as api
 from services import load_normalized_results, load_source
 from ui import format_duration, format_gap
+from favorites import favorite_marks
+from weekend import race_delta, route_url, weekend_stats
 
 NOW = datetime.now(timezone.utc)
 YEAR = NOW.year
@@ -77,6 +79,29 @@ class DomainTests(unittest.TestCase):
     def test_safe_link(self):
         self.assertIsNone(d.safe_url('javascript:alert(1)'))
         self.assertEqual(d.safe_url('https://example.org'), 'https://example.org')
+
+    def test_biggest_gain_ties_and_unclassified_drivers(self):
+        rows = [dict(position=2, grid=7, classified=True, name='A'),
+                dict(position=3, grid=8, classified=True, name='B'),
+                dict(position=1, grid=20, classified=False, name='DSQ'),
+                dict(position=4, grid=0, classified=True, name='Pit lane')]
+        qualifying = [dict(position=1, name='Pole', status='')]
+        pole, podium, movers, gain = weekend_stats(rows, qualifying)
+        self.assertEqual(pole['name'], 'Pole')
+        self.assertEqual([row['name'] for row in podium], ['A', 'B'])
+        self.assertEqual(movers, podium)
+        self.assertEqual(gain, 5)
+        self.assertIsNone(race_delta(rows[-1]))
+
+    def test_favorites_match_canonical_ids_and_openf1_aliases(self):
+        prefs = {'driver': 'test', 'team': 'red_bull'}
+        row = dict(driver_code='tst', team='Red Bull Racing')
+        self.assertEqual(len(favorite_marks(row, prefs, [DRIVER])), 2)
+        self.assertEqual(favorite_marks(dict(row, driver_id='other', team_id='other'), prefs, [DRIVER]), [])
+
+    def test_share_url_preserves_app_path_and_encodes_session(self):
+        self.assertEqual(route_url('https://example.org/hub/', 'wyniki', 2026, runda=2, sesja='Wyścig'),
+                         'https://example.org/hub/?widok=wyniki&sezon=2026&runda=2&sesja=Wy%C5%9Bcig')
     def test_latest_session_and_effective_schedule(self):
         delayed = dict(SESSIONS[0], session_key=3, date_start=(NOW+timedelta(hours=2)).isoformat())
         _, mapping = d.build_session_options(RACE, [SESSIONS[0], delayed])
@@ -86,6 +111,16 @@ class DomainTests(unittest.TestCase):
 class ServiceTests(unittest.TestCase):
     def setUp(self):
         st.cache_data.clear()
+
+    def test_openf1_race_fallback_uses_grid_and_leaves_points_unknown(self):
+        with patch.object(api, 'get_session_results', return_value=[]), \
+             patch.object(api, 'get_openf1_results', return_value=[dict(driver_number=44, position=2)]), \
+             patch.object(api, 'get_openf1_drivers', return_value=[]), \
+             patch.object(api, 'get_openf1_grid', return_value=[dict(driver_number=44, position=5)]):
+            result = load_normalized_results(RACE, 'Wyścig', SESSIONS, {})
+        self.assertEqual(result.source, 'OpenF1')
+        self.assertEqual(race_delta(result.rows[0]), 3)
+        self.assertIsNone(result.rows[0].get('points'))
     def test_jolpica_constructor_and_no_duplicate_status(self):
         with patch.object(api, 'get_session_results', return_value=[dict(RESULT, Time=None, status='+1 Lap')]):
             result = load_normalized_results(RACE, 'Wyścig', [], {})
@@ -199,6 +234,66 @@ class ScreenTests(unittest.TestCase):
             app.selectbox[0].set_value(YEAR-1).run()
             self.assertFalse(app.exception)
             self.assertTrue(any(f'/{YEAR-1}.json' in call.args[0] for call in http.call_args_list))
+
+    def test_result_link_opens_exact_round_and_race_comparison(self):
+        def two_rounds(url, **kwargs):
+            data = fixture_http(url)
+            if url.endswith(f'/{YEAR}.json?limit=100'):
+                data['MRData']['RaceTable']['Races'].append(dict(RACE, round='2', raceName='Other Grand Prix'))
+            if f'/{YEAR}/2/results.json' in url:
+                data['MRData']['RaceTable']['Races'][0]['Results'] = [dict(RESULT, grid='4', points='25')]
+            return data
+        with patch.object(api, '_get_json', side_effect=two_rounds):
+            app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / 'app.py'), default_timeout=20)
+            app.query_params.update(widok='wyniki', sezon=str(YEAR), runda='2', sesja='Wyścig')
+            app.run()
+            self.assertFalse(app.exception)
+            self.assertEqual(app.radio[0].value, 'Wyniki')
+            self.assertIn('Other Grand Prix', app.selectbox[1].value)
+            self.assertEqual(app.selectbox[2].value, 'Wyścig')
+            self.assertTrue(any('Start P4 · Meta P1 · +3 poz. · 25 pkt' in item.value for item in app.markdown))
+
+    def test_weekend_summary_after_race(self):
+        def finished_weekend(url, **kwargs):
+            if '/sessions?' in url:
+                return [dict(SESSIONS[0], date_end=(NOW - timedelta(minutes=5)).isoformat()), SESSIONS[1]]
+            data = fixture_http(url)
+            if f'/{YEAR}/1/results.json' in url:
+                data['MRData']['RaceTable']['Races'][0]['Results'] = [dict(RESULT, grid='4', points='25')]
+            return data
+        with patch.object(api, '_get_json', side_effect=finished_weekend):
+            app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / 'app.py'), default_timeout=20)
+            app.query_params.update(widok='weekend', sezon=str(YEAR), runda='1')
+            app.run()
+            self.assertFalse(app.exception)
+            self.assertTrue(any('Podsumowanie weekendu' in item.value for item in app.markdown))
+            self.assertTrue(any('Największy awans' in item.value and '+3 poz.' in item.value for item in app.markdown))
+            self.assertTrue(any('Komentarz Marcina' in item.value for item in app.markdown))
+
+    def test_driver_link_preselects_driver(self):
+        def two_drivers(url, **kwargs):
+            data = fixture_http(url)
+            if 'driverStandings' in url:
+                drivers = data['MRData']['StandingsTable']['StandingsLists'][0]['DriverStandings']
+                drivers.append(dict(drivers[0], Driver=dict(DRIVER, driverId='another', givenName='Another')))
+            return data
+        with patch.object(api, '_get_json', side_effect=two_drivers):
+            app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / 'app.py'), default_timeout=20)
+            app.query_params.update(widok='kierowcy', sezon=str(YEAR), kierowca='another')
+            app.run()
+            self.assertFalse(app.exception)
+            self.assertEqual(app.selectbox[1].value, 'Another Driver')
+
+    def test_favorite_selected_on_start_marks_driver_in_results(self):
+        with patch.object(api, '_get_json', side_effect=fixture_http):
+            app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / 'app.py'), default_timeout=20).run()
+            next(select for select in app.selectbox if select.label == 'Ulubiony kierowca').set_value('test').run()
+            self.assertFalse(app.exception)
+            self.assertTrue(any('favorite-row' in item.value for item in app.markdown))
+            app.radio[0].set_value('Wyniki').run()
+            next(select for select in app.selectbox if select.label == 'Sesja').set_value('Wyścig').run()
+            self.assertFalse(app.exception)
+            self.assertTrue(any('favorite-row' in item.value for item in app.markdown))
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)

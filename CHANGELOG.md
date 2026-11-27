@@ -1,3 +1,12 @@
+# 2.3 — 27.11.2026
+
+- Motyw jasny i ciemny do wyboru w menu aplikacji. Karty, wyniki i statusy dopasowują się do wybranej palety.
+- Linki do weekendu, wyników sesji i profilu kierowcy.
+- Zapisywanie ulubionego kierowcy oraz zespołu w przeglądarce i wyróżnianie ich w wynikach.
+- Pole startowe, pozycja w klasyfikacji, zmiana miejsc i punkty w wynikach wyścigu.
+- Podsumowanie weekendu z podium, pole position, wynikiem kwalifikacji i największym awansem.
+- Sekcja „Komentarz Marcina” z treścią z `data/comments.json`.
+
 # 2.2 — 11.09.2026
 
 Wydanie naprawcze po audycie 2.1.

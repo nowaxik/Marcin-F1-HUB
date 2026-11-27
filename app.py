@@ -1,5 +1,7 @@
 from datetime import datetime, timezone
 from html import escape
+import json
+from pathlib import Path
 import streamlit as st
 from f1_api import (get_schedule, get_driver_standings, get_constructor_standings,
                     get_driver_race_results, get_openf1_sessions, match_openf1_sessions_to_race)
@@ -7,18 +9,24 @@ from domain import (WARSAW, safe_int, text, session_datetime, race_sessions,
                     countdown, focus_race_index, build_session_options,
                     effective_sessions, weekend_states, weekend_finished, position_label, safe_url)
 from services import load_source, load_normalized_results
+from favorites import browser_favorites, favorite_marks
+from weekend import PAGES, identifier, race_index, race_position, race_delta, route_url, weekend_stats
 from ui import (apply_styles, driver_row_html, format_duration, format_gap,
-                format_local_datetime, render_empty, render_error, render_hero,
+                format_local_datetime, render_empty, render_hero,
                 render_metric_cards, render_section_title, render_session_card,
                 render_weekend_header, render_weekend_session, render_podium_cards, status_badge)
 
-st.set_page_config(page_title="Marcin F1 Hub 2.2", page_icon="🏎️", layout="centered", initial_sidebar_state="collapsed")
+st.set_page_config(page_title="Marcin F1 Hub 2.3", page_icon="🏎️", layout="centered", initial_sidebar_state="collapsed")
 apply_styles()
 X_PROFILE = "https://x.com/MarcinNov"
 current_year = datetime.now(WARSAW).year
-season = st.selectbox("Sezon", list(range(current_year, 2022, -1)), key="season")
+seasons = list(range(current_year, 2022, -1))
+requested_season = safe_int(st.query_params.get("sezon"), current_year)
+requested_page = PAGES.get(st.query_params.get("widok"), "Start")
+season = st.selectbox("Sezon", seasons, index=seasons.index(requested_season) if requested_season in seasons else 0, key="season")
 render_hero(kicker=f"FORMULA 1 · SEZON {season}", title="MARCIN F1 HUB", subtitle="Kalendarz, wyniki, klasyfikacje i forma kierowców — w jednym miejscu.")
-nav = st.radio("Nawigacja", ["Start", "Weekend", "Kalendarz", "Wyniki", "Klasyfikacje", "Kierowcy"], horizontal=True, label_visibility="collapsed")
+nav = st.radio("Nawigacja", list(PAGES.values()), index=list(PAGES.values()).index(requested_page),
+               horizontal=True, label_visibility="collapsed", key="navigation")
 if "saved_sources" not in st.session_state:
     st.session_state.saved_sources = {}
 
@@ -38,10 +46,54 @@ def show_result_status(result):
     if result.fetched_at:
         st.caption(f"Wyniki pobrano {result.fetched_at.astimezone(WARSAW).strftime('%d.%m.%Y %H:%M:%S')}")
 
-def render_result_rows(results, limit=None):
-    rows = results[:limit] if limit else results
+def share_link(page, season, **selection):
+    with st.expander("Udostępnij link"):
+        st.code(route_url(st.context.url, page, season, **selection), language=None)
+
+
+def open_race_link(label, page, season, race, **selection):
+    url = route_url(st.context.url, page, season, runda=str(race.get("round")), **selection)
+    st.markdown(f'<a href="{escape(url)}" target="_self">{escape(label)}</a>', unsafe_allow_html=True)
+
+
+def favorite_settings(season, preferences, drivers, teams):
+    with st.expander("Moi ulubieni"):
+        for key, label, rows, id_key, format_name in (
+            ("driver", "Ulubiony kierowca", drivers, "driverId",
+             lambda row: f"{row.get('givenName', '')} {row.get('familyName', '')}".strip()),
+            ("team", "Ulubiony zespół", teams, "constructorId", lambda row: text(row.get("name"))),
+        ):
+            options = {identifier(row.get(id_key)): format_name(row) for row in rows if identifier(row.get(id_key))}
+            if not options and not preferences[key]:
+                st.caption(f"{label} · lista jest chwilowo niedostępna.")
+                continue
+            current = preferences[key]
+            if current and current not in options:
+                options[current] = "Zapisany wybór · brak w tym sezonie"
+            labels = {"": "Brak", **options}
+            selected = st.selectbox(label, list(labels), format_func=labels.__getitem__,
+                                    index=list(labels).index(current), key=f"favorite_{key}_{season}_{current}")
+            if selected != current:
+                st.session_state.favorite_update = {**preferences, key: selected}
+                st.rerun()
+        st.caption("Wybór jest zapisywany w tej przeglądarce.")
+
+
+def race_comparison(row):
+    grid = race_position(row.get("grid"))
+    finish = race_position(row.get("position")) if row.get("classified") else None
+    delta = race_delta(row)
+    fields = [f"Start P{grid}" if grid else "Start —", f"Meta P{finish}" if finish else "Meta —"]
+    if delta is not None:
+        fields.append(f"{delta:+d} poz." if delta else "bez zmiany")
+    if row.get("points") is not None:
+        fields.append(f"{row['points']} pkt")
+    return " · ".join(fields)
+
+
+def render_result_rows(rows, preferences, drivers, teams, show_race=False):
     for row in rows:
-        pos = row.get("position") or "—"
+        pos = "—" if show_race and not row.get("classified") else row.get("position") or "—"
         duration = format_duration(row.get("duration"))
         gap = format_gap(row.get("gap"))
         laps = row.get("laps")
@@ -56,14 +108,19 @@ def render_result_rows(results, limit=None):
             detail_parts.append(f"{laps} okr.")
         if status and status not in ("Finished", ""):
             detail_parts.append(str(status))
+        marks = favorite_marks(row, preferences, drivers, teams)
+        class_name = "result-row favorite-row" if marks else "result-row"
+        marks_html = f'<div class="favorite-label">{escape(" · ".join(marks))}</div>' if marks else ""
+        compare_html = f'<div class="race-comparison">{escape(race_comparison(row))}</div>' if show_race else ""
 
         st.markdown(
             (
-                '<div class="result-row">'
+                f'<div class="{class_name}">'
                 f'<div class="result-pos">{escape(str(pos))}</div>'
                 '<div class="result-main">'
                 f'<div class="result-name">{escape(text(row.get("name")))}</div>'
                 f'<div class="result-detail">{escape(" · ".join(detail_parts))}</div>'
+                f'{compare_html}{marks_html}'
                 '</div>'
                 '</div>'
             ),
@@ -71,13 +128,58 @@ def render_result_rows(results, limit=None):
         )
 
 
+def render_weekend_summary(season, race, sessions, states, saved, now):
+    race_start = next((dt for dt, label in effective_sessions(race, sessions) if label == "Wyścig"), None)
+    if race_start is None or race_start > now or states.get("Wyścig", (None,))[0] == "TRWA":
+        return
+    race_result = load_normalized_results(race, "Wyścig", sessions, saved)
+    if not race_result.rows:
+        return
+    qualifying = load_normalized_results(race, "Kwalifikacje", sessions, saved)
+    qualifying_winner, podium, movers, gain = weekend_stats(race_result.rows, qualifying.rows)
+    render_section_title("Podsumowanie weekendu")
+    grid_leader = next((row for row in race_result.rows if race_position(row.get("grid")) == 1), None)
+    cards = []
+    if grid_leader:
+        cards.append(("Pole position", grid_leader["name"], f"Siatka startowa · {race_result.source}"))
+    if qualifying_winner:
+        cards.append(("P1 kwalifikacji", qualifying_winner["name"], qualifying.source))
+    if movers:
+        cards.append(("Największy awans", ", ".join(row["name"] for row in movers), f"+{gain} poz. · {race_result.source}"))
+    if cards:
+        render_metric_cards(cards)
+    if podium:
+        render_podium_cards([(row["position"], row["name"], row.get("points")) for row in podium])
+    if qualifying.state == "stale":
+        st.caption("P1 kwalifikacji pochodzi z ostatniej dostępnej odpowiedzi dostawcy.")
+    show_result_status(race_result)
+    open_race_link("Pełne wyniki wyścigu", "wyniki", season, race, sesja="Wyścig")
+
+
+def render_comment(season, race):
+    path = Path(__file__).with_name("data") / "comments.json"
+    try:
+        comments = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        comments = {}
+    render_section_title("Komentarz Marcina")
+    note = comments.get(f"{season}/{race.get('round')}") if isinstance(comments, dict) else None
+    if isinstance(note, str) and note.strip():
+        st.markdown(note)
+    else:
+        st.caption("Komentarz do tej rundy jeszcze się nie pojawił.")
+
+
 @st.fragment(run_every="30s")
-def render_page(nav, SEASON):
+def render_page(nav, SEASON, preferences):
     saved = st.session_state.saved_sources
     st.session_state.source_info = []
     schedule = read_data("Kalendarz", get_schedule, SEASON) if nav in ("Start", "Weekend", "Kalendarz", "Wyniki") else []
-    driver_standings = read_data("Klasyfikacja kierowców", get_driver_standings, SEASON) if nav in ("Start", "Weekend", "Klasyfikacje", "Kierowcy") else []
-    constructor_standings = read_data("Klasyfikacja konstruktorów", get_constructor_standings, SEASON) if nav in ("Start", "Weekend", "Klasyfikacje") else []
+    driver_standings = read_data("Klasyfikacja kierowców", get_driver_standings, SEASON) if nav in ("Start", "Weekend", "Klasyfikacje", "Kierowcy") or (nav == "Wyniki" and preferences["driver"]) else []
+    constructor_standings = read_data("Klasyfikacja konstruktorów", get_constructor_standings, SEASON) if nav in ("Start", "Weekend", "Klasyfikacje") or (nav == "Wyniki" and preferences["team"]) else []
+    drivers = [row.get("Driver", {}) for row in driver_standings]
+    teams = [row.get("Constructor", {}) for row in constructor_standings]
+    requested_round = st.query_params.get("runda", "") if SEASON == requested_season and nav == requested_page else ""
     season_openf1 = read_data("Sesje OpenF1", get_openf1_sessions, SEASON) if schedule else []
     if st.session_state.source_info:
         with st.expander("Aktualność danych"):
@@ -87,6 +189,7 @@ def render_page(nav, SEASON):
     # START
     # ============================================================
     if nav == "Start":
+        favorite_settings(SEASON, preferences, drivers, teams)
         now = datetime.now(timezone.utc)
         future = [(dt, label, race) for race in schedule
                   for dt, label in effective_sessions(race, match_openf1_sessions_to_race(season_openf1, race)) if dt > now]
@@ -131,7 +234,7 @@ def render_page(nav, SEASON):
         render_section_title("🔥 Szybki podgląd klasyfikacji")
         if driver_standings:
             for row in driver_standings[:5]:
-                st.markdown(driver_row_html(row), unsafe_allow_html=True)
+                st.markdown(driver_row_html(row, favorite=row.get("Driver", {}).get("driverId") == preferences["driver"]), unsafe_allow_html=True)
         else:
             render_empty("Klasyfikacja nie jest teraz dostępna.")
 
@@ -140,7 +243,7 @@ def render_page(nav, SEASON):
         st.markdown(
             """
             <div class="info-box">
-                <strong>F1 Hub 2.2</strong><br>
+                <strong>F1 Hub 2.3</strong><br>
                 Dane sportowe są pobierane automatycznie. Wyniki sesji mogą pojawić się
                 z opóźnieniem zależnym od dostawcy. Widok odświeża się co 30 sekund.
             </div>
@@ -164,10 +267,11 @@ def render_page(nav, SEASON):
             selected_label = st.selectbox(
                 "Wybierz Grand Prix",
                 labels,
-                index=focus_race_index(schedule),
+                index=race_index(schedule, requested_round, focus_race_index(schedule)),
                 key=f"weekend_race_{SEASON}",
             )
             race = schedule[labels.index(selected_label)]
+            share_link("weekend", SEASON, runda=str(race.get("round")))
             sessions = race_sessions(race)
             location = race.get("Circuit", {}).get("Location", {})
             circuit = race.get("Circuit", {}).get("circuitName", "—")
@@ -199,7 +303,6 @@ def render_page(nav, SEASON):
             openf1_sessions = match_openf1_sessions_to_race(season_openf1, race)
             sessions = effective_sessions(race, openf1_sessions)
 
-            _, openf1_map = build_session_options(race, openf1_sessions)
             now = datetime.now(timezone.utc)
             states = weekend_states(race, openf1_sessions, now)
             completed = sum(1 for state, _ in states.values() if state == "ZAKOŃCZONA")
@@ -230,6 +333,9 @@ def render_page(nav, SEASON):
             elif sessions:
                 st.info("Brak następnej sesji w planie. Zakończenie weekendu nie jest jeszcze potwierdzone.")
 
+            render_weekend_summary(SEASON, race, openf1_sessions, states, saved, now)
+            render_comment(SEASON, race)
+
             render_section_title("🗓️ Harmonogram weekendu")
 
             polish_days = {
@@ -243,7 +349,6 @@ def render_page(nav, SEASON):
             }
 
             for dt, label in sessions:
-                openf1_session = openf1_map.get(label)
                 state, note = states[label]
                 local = dt.astimezone(WARSAW)
                 render_weekend_session(
@@ -277,7 +382,12 @@ def render_page(nav, SEASON):
                         render_empty("Dostawca nie opublikował jeszcze wyników tej sesji.")
                 else:
                     st.caption(f"Top 5 · źródło: {quick_source}")
-                    render_result_rows(quick_results, limit=5)
+                    render_result_rows(quick_results[:5], preferences, drivers, teams, quick_session == "Wyścig")
+                    extra = [row for row in quick_results[5:] if favorite_marks(row, preferences, drivers, teams)]
+                    if extra:
+                        st.caption("Ulubieni poza pierwszą piątką")
+                        render_result_rows(extra, preferences, drivers, teams, quick_session == "Wyścig")
+                    open_race_link("Otwórz pełne wyniki sesji", "wyniki", SEASON, race, sesja=quick_session)
 
             render_section_title("🏆 Aktualna klasyfikacja wybranego sezonu")
             standings_drivers_tab, standings_teams_tab = st.tabs(
@@ -374,6 +484,7 @@ def render_page(nav, SEASON):
                     f"— {format_local_datetime(race_dt, short=True) if race_dt else ''}"
                 )
                 with st.expander(title):
+                    open_race_link("Otwórz Weekend Center", "weekend", SEASON, race)
                     st.markdown(
                         f"""
                         <div class="calendar-head">
@@ -398,13 +509,8 @@ def render_page(nav, SEASON):
             render_empty("Nie można wybrać weekendu bez danych kalendarza.")
         else:
             now = datetime.now(timezone.utc)
-            completed_or_current = []
-            for race in schedule:
-                first_dt = race_sessions(race)[0][0] if race_sessions(race) else None
-                if first_dt and first_dt <= now:
-                    completed_or_current.append(race)
-
-            default_index = max(0, len(completed_or_current) - 1)
+            started = [i for i, race in enumerate(schedule) if any(dt <= now for dt, _ in race_sessions(race))]
+            default_index = started[-1] if started else 0
             race_options = schedule
             labels = [
                 f"R{race.get('round')} · {race.get('raceName')}"
@@ -414,7 +520,8 @@ def render_page(nav, SEASON):
             selected_label = st.selectbox(
                 "Weekend Grand Prix",
                 labels,
-                index=min(default_index, len(labels) - 1),
+                index=race_index(schedule, requested_round, default_index),
+                key=f"results_round_{SEASON}",
             )
             race = race_options[labels.index(selected_label)]
 
@@ -425,7 +532,11 @@ def render_page(nav, SEASON):
             states = weekend_states(race, openf1_sessions)
             finished = [label for label, (state, _) in states.items() if state == "ZAKOŃCZONA"]
             default_session = session_names.index(finished[-1]) if finished else 0
+            requested_session = st.query_params.get("sesja", "")
+            if requested_round == str(race.get("round")) and requested_session in session_names:
+                default_session = session_names.index(requested_session)
             selected_session = st.selectbox("Sesja", session_names, index=default_session, key=f"result_session_{SEASON}_{race.get('round')}")
+            share_link("wyniki", SEASON, runda=str(race.get("round")), sesja=selected_session)
             result = load_normalized_results(race, selected_session, openf1_sessions, saved)
             show_result_status(result)
             results, source = result.rows, result.source
@@ -435,7 +546,9 @@ def render_page(nav, SEASON):
                     render_empty("Dostawca nie opublikował jeszcze wyników tej sesji.")
             else:
                 st.caption(f"Źródło danych: {source}")
-                render_result_rows(results)
+                if selected_session == "Wyścig" and source == "OpenF1":
+                    st.caption("Punkty pojawią się na podstawie klasyfikacji Jolpica.")
+                render_result_rows(results, preferences, drivers, teams, selected_session == "Wyścig")
 
 
     # ============================================================
@@ -450,20 +563,23 @@ def render_page(nav, SEASON):
             if not driver_standings:
                 render_empty("Klasyfikacja kierowców nie jest dostępna.")
             for row in driver_standings:
-                st.markdown(driver_row_html(row, full=True), unsafe_allow_html=True)
+                st.markdown(driver_row_html(row, full=True, favorite=row.get("Driver", {}).get("driverId") == preferences["driver"]), unsafe_allow_html=True)
 
         with tab_teams:
             if not constructor_standings:
                 render_empty("Klasyfikacja konstruktorów nie jest dostępna.")
             for row in constructor_standings:
                 constructor = row.get("Constructor", {})
+                favorite = constructor.get("constructorId") == preferences["team"]
+                row_class = "standing-row favorite-row" if favorite else "standing-row"
                 st.markdown(
                     f"""
-                    <div class="standing-row">
+                    <div class="{row_class}">
                         <div class="standing-pos">{escape(str(row.get('position', '—')))}</div>
                         <div class="standing-main">
                             <div class="standing-name">{escape(constructor.get('name', '—'))}</div>
                             <div class="standing-team">{escape(constructor.get('nationality', ''))}</div>
+                            {'<div class="favorite-label">Ulubiony zespół</div>' if favorite else ''}
                         </div>
                         <div class="standing-points">
                             {escape(str(row.get('points', '0')))}<small> pkt</small>
@@ -490,9 +606,16 @@ def render_page(nav, SEASON):
                 driver_labels.append(label)
                 by_label[label] = row
 
-            selected = st.selectbox("Wybierz kierowcę", driver_labels)
+            requested_driver = identifier(st.query_params.get("kierowca")) if SEASON == requested_season else ""
+            preferred_driver = requested_driver or preferences["driver"]
+            default = next((i for i, label in enumerate(driver_labels)
+                            if by_label[label].get("Driver", {}).get("driverId") == preferred_driver), 0)
+            selected = st.selectbox("Wybierz kierowcę", driver_labels, index=default,
+                                    key=f"driver_{SEASON}_{preferred_driver}")
             standing = by_label[selected]
             driver = standing.get("Driver", {})
+            if identifier(driver.get("driverId")):
+                share_link("kierowcy", SEASON, kierowca=driver["driverId"])
             constructors = standing.get("Constructors", [])
             team = " / ".join(c.get("name") or "—" for c in constructors) or "—"
 
@@ -565,10 +688,10 @@ def render_page(nav, SEASON):
     st.markdown(
         """
         <div class="footer">
-            Marcin F1 Hub 2.2 · dane: Jolpica / OpenF1 · godziny: Europe/Warsaw
+            Marcin F1 Hub 2.3 · dane: Jolpica / OpenF1 · godziny: Europe/Warsaw
         </div>
         """,
         unsafe_allow_html=True,
     )
 
-render_page(nav, season)
+render_page(nav, season, browser_favorites())

@@ -29,7 +29,7 @@ def _get_json(url, timeout=8):
     try:
         with requests.Session() as client:
             client.mount('https://', HTTPAdapter(max_retries=retry))
-            response = client.get(url, timeout=(4, timeout), headers={'User-Agent': 'MarcinF1Hub/2.2'})
+            response = client.get(url, timeout=(4, timeout), headers={'User-Agent': 'MarcinF1Hub/2.3'})
             if response.status_code in (401, 403):
                 raise APIError('Dostawca ogranicza dostęp do tych danych.', 'restricted')
             if response.status_code == 429:
@@ -129,6 +129,10 @@ def get_openf1_results(session_key):
 @st.cache_data(ttl=600, show_spinner=False)
 def get_openf1_drivers(session_key):
     return DataRows(_clean(_rows(_get_json(f'{OPENF1}/drivers?session_key={int(session_key)}'))))
+
+@st.cache_data(ttl=300, show_spinner=False)
+def get_openf1_grid(session_key):
+    return DataRows(_rows(_get_json(f'{OPENF1}/starting_grid?session_key={int(session_key)}')))
 
 def match_openf1_sessions_to_race(sessions, race):
     race_start = session_datetime(race)

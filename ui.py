@@ -12,20 +12,18 @@ def apply_styles():
     st.markdown(
         """
         <style>
-            :root {
-                --bg: #0b0d10;
-                --panel: #15191e;
-                --panel2: #1b2026;
-                --text: #f4f6f8;
-                --muted: #98a1aa;
-                --accent: #ff3847;
-            }
-
             .stApp {
-                background:
-                    radial-gradient(circle at 90% 0%, rgba(255,56,71,.18), transparent 27rem),
-                    linear-gradient(180deg, #090b0e 0%, #0e1216 100%);
-                color: var(--text);
+                /* Inherit the active text and background colors from Streamlit. */
+                --muted: color-mix(in srgb, currentColor 76%, transparent);
+                --accent: color-mix(in srgb, #df3047 69%, currentColor);
+                --border: color-mix(in srgb, currentColor 14%, transparent);
+                --surface: color-mix(in srgb, currentColor 4%, transparent);
+                --surface-strong: color-mix(in srgb, currentColor 7%, transparent);
+                --favorite-text: color-mix(in srgb, #aa7417 57%, currentColor);
+                --live-text: color-mix(in srgb, #228451 61%, currentColor);
+                --red-wash: rgba(224, 48, 71, .075);
+                --red-border: rgba(224, 48, 71, .32);
+                background-image: radial-gradient(circle at 90% 0%, rgba(224, 48, 71, .12), transparent 27rem);
             }
 
             .block-container {
@@ -39,10 +37,10 @@ def apply_styles():
             .hero {
                 padding: 1.45rem 1.35rem;
                 margin-bottom: 1rem;
-                border: 1px solid rgba(255,255,255,.08);
+                border: 1px solid var(--border);
                 border-radius: 24px;
-                background: linear-gradient(135deg, rgba(255,255,255,.09), rgba(255,255,255,.025));
-                box-shadow: 0 20px 55px rgba(0,0,0,.25);
+                background: linear-gradient(135deg, var(--surface-strong), var(--surface));
+                box-shadow: 0 12px 32px rgba(0,0,0,.08);
             }
 
             .eyebrow {
@@ -77,8 +75,8 @@ def apply_styles():
             .session-card, .driver-profile {
                 padding: 1.1rem 1.15rem;
                 border-radius: 20px;
-                border: 1px solid rgba(255,255,255,.08);
-                background: linear-gradient(145deg, #181d23, #12161a);
+                border: 1px solid var(--border);
+                background: linear-gradient(145deg, var(--surface-strong), var(--surface));
                 margin-bottom: .8rem;
             }
 
@@ -102,8 +100,26 @@ def apply_styles():
                 padding: .78rem .85rem;
                 margin-bottom: .45rem;
                 border-radius: 15px;
-                border: 1px solid rgba(255,255,255,.065);
-                background: rgba(255,255,255,.045);
+                border: 1px solid var(--border);
+                background: var(--surface);
+            }
+
+            .favorite-row {
+                border-color: rgba(173, 116, 22, .45);
+                background: rgba(173, 116, 22, .08);
+            }
+
+            .favorite-label {
+                color: var(--favorite-text);
+                font-size: .79rem;
+                font-weight: 750;
+                margin-top: .3rem;
+            }
+
+            .race-comparison {
+                font-size: .88rem;
+                margin-top: .3rem;
+                overflow-wrap: anywhere;
             }
 
             .standing-pos, .result-pos {
@@ -154,8 +170,8 @@ def apply_styles():
             .metric-card {
                 padding: .85rem;
                 border-radius: 16px;
-                background: rgba(255,255,255,.045);
-                border: 1px solid rgba(255,255,255,.065);
+                background: var(--surface);
+                border: 1px solid var(--border);
             }
 
             .metric-label {
@@ -184,10 +200,10 @@ def apply_styles():
                 overflow: hidden;
                 padding: 1.25rem 1.2rem;
                 border-radius: 22px;
-                border: 1px solid rgba(255,255,255,.08);
+                border: 1px solid var(--border);
                 background:
-                    radial-gradient(circle at 92% 15%, rgba(255,56,71,.18), transparent 38%),
-                    linear-gradient(145deg, #191e24, #11151a);
+                    radial-gradient(circle at 92% 15%, var(--red-wash), transparent 45%),
+                    linear-gradient(145deg, var(--surface-strong), var(--surface));
                 margin: .65rem 0 1rem;
             }
 
@@ -230,18 +246,18 @@ def apply_styles():
                 padding: .82rem .9rem;
                 margin-bottom: .45rem;
                 border-radius: 15px;
-                border: 1px solid rgba(255,255,255,.065);
-                background: rgba(255,255,255,.04);
+                border: 1px solid var(--border);
+                background: var(--surface);
             }
 
             .weekend-session.next {
-                border-color: rgba(255,56,71,.28);
-                background: rgba(255,56,71,.075);
+                border-color: var(--red-border);
+                background: var(--red-wash);
             }
 
             .weekend-session.live {
-                border-color: rgba(85,220,140,.27);
-                background: rgba(85,220,140,.065);
+                border-color: rgba(34, 132, 81, .38);
+                background: rgba(34, 132, 81, .08);
             }
 
             .weekend-day {
@@ -273,11 +289,11 @@ def apply_styles():
             }
 
             .weekend-state.next {
-                color: #ff6570;
+                color: var(--accent);
             }
 
             .weekend-state.live {
-                color: #67dc98;
+                color: var(--live-text);
             }
 
             .podium-grid {
@@ -290,8 +306,8 @@ def apply_styles():
             .podium-card {
                 padding: .75rem .7rem;
                 border-radius: 15px;
-                border: 1px solid rgba(255,255,255,.065);
-                background: rgba(255,255,255,.04);
+                border: 1px solid var(--border);
+                background: var(--surface);
                 min-width: 0;
             }
 
@@ -329,15 +345,15 @@ def apply_styles():
                 font-size: .64rem;
                 font-weight: 900;
                 letter-spacing: .06em;
-                background: rgba(255,56,71,.14);
-                color: #ff6570;
-                border: 1px solid rgba(255,56,71,.25);
+                background: var(--red-wash);
+                color: var(--accent);
+                border: 1px solid var(--red-border);
             }
 
             .badge.done {
-                background: rgba(255,255,255,.06);
-                border-color: rgba(255,255,255,.08);
-                color: #9ca4ad;
+                background: var(--surface);
+                border-color: var(--border);
+                color: var(--muted);
             }
 
             .session-line {
@@ -346,7 +362,7 @@ def apply_styles():
                 align-items: center;
                 gap: 1rem;
                 padding: .55rem 0;
-                border-top: 1px solid rgba(255,255,255,.06);
+                border-top: 1px solid var(--border);
             }
 
             .profile-name {
@@ -373,12 +389,12 @@ def apply_styles():
                 margin-top: .7rem;
                 padding: .85rem 1rem;
                 border-radius: 15px;
-                background: rgba(255,56,71,.08);
-                border: 1px solid rgba(255,56,71,.18);
+                background: var(--red-wash);
+                border: 1px solid var(--red-border);
             }
 
             .form-strip span {
-                color: #ff6570;
+                color: var(--accent);
                 font-size: .75rem;
                 font-weight: 900;
                 letter-spacing: .1em;
@@ -388,21 +404,21 @@ def apply_styles():
                 padding: .9rem 1rem;
                 border-radius: 15px;
                 margin: .8rem 0;
-                border: 1px solid rgba(255,255,255,.07);
-                background: rgba(255,255,255,.035);
-                color: #b1b8c0;
+                border: 1px solid var(--border);
+                background: var(--surface);
+                color: var(--muted);
                 font-size: .86rem;
             }
 
             .error-box {
-                border-color: rgba(255,56,71,.18);
-                background: rgba(255,56,71,.07);
+                border-color: var(--red-border);
+                background: var(--red-wash);
             }
 
             .footer {
                 text-align: center;
                 margin-top: 2.4rem;
-                color: #98a1aa;
+                color: var(--muted);
                 font-size: .72rem;
             }
 
@@ -513,7 +529,7 @@ def render_session_card(gp: str, session: str, countdown: str, details: str):
     )
 
 
-def driver_row_html(row: dict, full: bool = False) -> str:
+def driver_row_html(row: dict, full: bool = False, favorite: bool = False) -> str:
     driver = row.get("Driver", {})
     constructors = row.get("Constructors", [])
     team = " / ".join(c.get("name") or "—" for c in constructors) or "—"
@@ -521,12 +537,15 @@ def driver_row_html(row: dict, full: bool = False) -> str:
     secondary = team
     if full:
         secondary += f" · {row.get('wins', '0')} zwyc."
+    row_class = "standing-row favorite-row" if favorite else "standing-row"
+    mark = '<div class="favorite-label">Ulubiony kierowca</div>' if favorite else ''
     return f"""
-        <div class="standing-row">
+        <div class="{row_class}">
             <div class="standing-pos">{escape(str(row.get('position', '—')))}</div>
             <div class="standing-main">
                 <div class="standing-name">{escape(name)}</div>
                 <div class="standing-team">{escape(secondary)}</div>
+                {mark}
             </div>
             <div class="standing-points">{escape(str(row.get('points', '0')))}<small> pkt</small></div>
         </div>
@@ -599,11 +618,12 @@ def render_weekend_session(label, dt_text, day_text, state, note=""):
 def render_podium_cards(items):
     cards = []
     for position, name, points in items[:3]:
+        points_label = f'<div class="podium-points">{escape(str(points))} pkt</div>' if points is not None else ''
         cards.append(
             '<div class="podium-card">'
             f'<div class="podium-pos">P{escape(str(position))}</div>'
             f'<div class="podium-name">{escape(str(name))}</div>'
-            f'<div class="podium-points">{escape(str(points))} pkt</div>'
+            f'{points_label}'
             '</div>'
         )
     st.markdown(f'<div class="podium-grid">{"".join(cards)}</div>', unsafe_allow_html=True)
