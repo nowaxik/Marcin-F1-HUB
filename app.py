@@ -11,7 +11,7 @@ from domain import (WARSAW, safe_int, text, session_datetime, race_sessions,
 from services import load_source, load_normalized_results
 from favorites import browser_favorites, favorite_marks
 from weekend import PAGES, identifier, race_index, race_position, race_delta, route_url, weekend_stats
-from ui import (apply_styles, driver_row_html, format_duration, format_gap,
+from ui import (apply_styles, constructor_row_html, driver_row_html, format_duration, format_gap,
                 format_local_datetime, render_empty, render_hero,
                 render_metric_cards, render_section_title, render_session_card,
                 render_weekend_header, render_weekend_session, render_podium_cards, status_badge)
@@ -234,7 +234,8 @@ def render_page(nav, SEASON, preferences):
         render_section_title("🔥 Szybki podgląd klasyfikacji")
         if driver_standings:
             for row in driver_standings[:5]:
-                st.markdown(driver_row_html(row, favorite=row.get("Driver", {}).get("driverId") == preferences["driver"]), unsafe_allow_html=True)
+                favorite = row.get("Driver", {}).get("driverId") == preferences["driver"]
+                st.html(driver_row_html(row, favorite=favorite))
         else:
             render_empty("Klasyfikacja nie jest teraz dostępna.")
 
@@ -563,7 +564,8 @@ def render_page(nav, SEASON, preferences):
             if not driver_standings:
                 render_empty("Klasyfikacja kierowców nie jest dostępna.")
             for row in driver_standings:
-                st.markdown(driver_row_html(row, full=True, favorite=row.get("Driver", {}).get("driverId") == preferences["driver"]), unsafe_allow_html=True)
+                favorite = row.get("Driver", {}).get("driverId") == preferences["driver"]
+                st.html(driver_row_html(row, full=True, favorite=favorite))
 
         with tab_teams:
             if not constructor_standings:
@@ -571,23 +573,7 @@ def render_page(nav, SEASON, preferences):
             for row in constructor_standings:
                 constructor = row.get("Constructor", {})
                 favorite = constructor.get("constructorId") == preferences["team"]
-                row_class = "standing-row favorite-row" if favorite else "standing-row"
-                st.markdown(
-                    f"""
-                    <div class="{row_class}">
-                        <div class="standing-pos">{escape(str(row.get('position', '—')))}</div>
-                        <div class="standing-main">
-                            <div class="standing-name">{escape(constructor.get('name', '—'))}</div>
-                            <div class="standing-team">{escape(constructor.get('nationality', ''))}</div>
-                            {'<div class="favorite-label">Ulubiony zespół</div>' if favorite else ''}
-                        </div>
-                        <div class="standing-points">
-                            {escape(str(row.get('points', '0')))}<small> pkt</small>
-                        </div>
-                    </div>
-                    """,
-                    unsafe_allow_html=True,
-                )
+                st.html(constructor_row_html(row, favorite=favorite))
 
     # ============================================================
     # KIEROWCY

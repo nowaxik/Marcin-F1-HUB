@@ -529,6 +529,21 @@ def render_session_card(gp: str, session: str, countdown: str, details: str):
     )
 
 
+def _standing_row_html(row, name, details, favorite_label="") -> str:
+    row_class = "standing-row favorite-row" if favorite_label else "standing-row"
+    mark = f'<div class="favorite-label">{escape(favorite_label)}</div>' if favorite_label else ""
+    return (
+        f'<div class="{row_class}">'
+        f'<div class="standing-pos">{escape(str(row.get("position", "—")))}</div>'
+        '<div class="standing-main">'
+        f'<div class="standing-name">{escape(name)}</div>'
+        f'<div class="standing-team">{escape(details)}</div>'
+        f'{mark}</div>'
+        f'<div class="standing-points">{escape(str(row.get("points", "0")))}<small> pkt</small></div>'
+        '</div>'
+    )
+
+
 def driver_row_html(row: dict, full: bool = False, favorite: bool = False) -> str:
     driver = row.get("Driver", {})
     constructors = row.get("Constructors", [])
@@ -537,19 +552,15 @@ def driver_row_html(row: dict, full: bool = False, favorite: bool = False) -> st
     secondary = team
     if full:
         secondary += f" · {row.get('wins', '0')} zwyc."
-    row_class = "standing-row favorite-row" if favorite else "standing-row"
-    mark = '<div class="favorite-label">Ulubiony kierowca</div>' if favorite else ''
-    return f"""
-        <div class="{row_class}">
-            <div class="standing-pos">{escape(str(row.get('position', '—')))}</div>
-            <div class="standing-main">
-                <div class="standing-name">{escape(name)}</div>
-                <div class="standing-team">{escape(secondary)}</div>
-                {mark}
-            </div>
-            <div class="standing-points">{escape(str(row.get('points', '0')))}<small> pkt</small></div>
-        </div>
-    """
+    return _standing_row_html(row, name, secondary, "Ulubiony kierowca" if favorite else "")
+
+
+def constructor_row_html(row: dict, favorite: bool = False) -> str:
+    constructor = row.get("Constructor", {})
+    return _standing_row_html(
+        row, constructor.get("name", "—"), constructor.get("nationality", ""),
+        "Ulubiony zespół" if favorite else "",
+    )
 
 
 def render_metric_cards(items, columns=2):

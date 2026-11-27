@@ -289,11 +289,23 @@ class ScreenTests(unittest.TestCase):
             app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / 'app.py'), default_timeout=20).run()
             next(select for select in app.selectbox if select.label == 'Ulubiony kierowca').set_value('test').run()
             self.assertFalse(app.exception)
-            self.assertTrue(any('favorite-row' in item.value for item in app.markdown))
+            self.assertTrue(any('favorite-row' in item.proto.body for item in app.get('html')))
             app.radio[0].set_value('Wyniki').run()
             next(select for select in app.selectbox if select.label == 'Sesja').set_value('Wyścig').run()
             self.assertFalse(app.exception)
             self.assertTrue(any('favorite-row' in item.value for item in app.markdown))
+
+    def test_standings_rows_bypass_markdown_and_render_points(self):
+        with patch.object(api, '_get_json', side_effect=fixture_http):
+            app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / 'app.py'), default_timeout=20).run()
+            for page, expected_rows in [('Start', 1), ('Klasyfikacje', 2)]:
+                app.radio[0].set_value(page).run()
+                self.assertFalse(app.exception)
+                rows = [item.proto.body for item in app.get('html') if 'class="standing-row"' in item.proto.body]
+                self.assertEqual(len(rows), expected_rows, page)
+                for row in rows:
+                    self.assertIn('<div class="standing-points">100<small> pkt</small></div>', row)
+                self.assertFalse(any('<div class="standing-points">' in item.value for item in app.markdown), page)
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)

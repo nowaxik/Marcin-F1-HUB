@@ -2,7 +2,7 @@
 
 Wersja z 27.11.2026. Środowisko testów obejmuje Windows, Python 3.12 i Streamlit 1.63.0.
 
-- 31 testów automatycznych obejmuje sześć ekranów, linki do rundy, sesji i kierowcy, wyróżnienie ulubionego, podsumowanie weekendu, remisy w awansie oraz wyniki zapasowe OpenF1.
+- 32 testy automatyczne obejmują sześć ekranów, linki do rundy, sesji i kierowcy, wyróżnienie ulubionego, podsumowanie weekendu, remisy w awansie oraz wyniki zapasowe OpenF1. Test klasyfikacji potwierdza, że podgląd na ekranie Start oraz obie tabele klasyfikacji przekazują punkty do elementów HTML z pominięciem parsera Markdown.
 - Skrypt preferencji przeszedł próbę zapisu, ponownego odczytu, wyczyszczenia i obsługi kolejnego renderowania na symulowanej pamięci przeglądarki.
 - Testy ekranów używają kontrolowanych odpowiedzi API. Wbudowana przeglądarka zgłosiła przekroczenie czasu połączenia z lokalnym serwerem, więc wygląd oraz pełny przebieg zapisu ulubionych w przeglądarce pozostają do sprawdzenia na działającym wdrożeniu.
 - W wydaniu z dwoma motywami Streamlit odczytał obie palety. W obliczeniach na kolorach używanych w CSS podstawowy i pomocniczy tekst, czerwone akcenty, status trwającej sesji i oznaczenia ulubionych osiągnęły co najmniej 4,5:1 na odpowiadających im tłach w obu paletach. Wbudowana przeglądarka nadal nie mogła połączyć się z lokalnym serwerem.

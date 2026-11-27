@@ -1,5 +1,6 @@
 # 2.3 — 27.11.2026
 
+- Poprawione wyświetlanie punktów w klasyfikacji kierowców i konstruktorów oraz w podglądzie na ekranie Start.
 - Motyw jasny i ciemny do wyboru w menu aplikacji. Karty, wyniki i statusy dopasowują się do wybranej palety.
 - Linki do weekendu, wyników sesji i profilu kierowcy.
 - Zapisywanie ulubionego kierowcy oraz zespołu w przeglądarce i wyróżnianie ich w wynikach.
