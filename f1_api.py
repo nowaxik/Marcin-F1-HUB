@@ -1,13 +1,17 @@
-"""Validated HTTP boundary with per-endpoint cached snapshots."""
+"""Validated HTTP boundary and published F1 schedule."""
+import csv
 from datetime import datetime, timedelta, timezone
 import logging
+from pathlib import Path
 from urllib.parse import quote
 import requests
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 import streamlit as st
-from domain import parse_datetime, session_datetime
+from domain import SESSION_NAMES, parse_datetime, session_datetime
 
+CALENDAR_YEAR = 2027
+CALENDAR_URL = f'https://www.formula1.com/en/racing/{CALENDAR_YEAR}'
 JOLPICA = 'https://api.jolpi.ca/ergast/f1'
 OPENF1 = 'https://api.openf1.org/v1'
 log = logging.getLogger(__name__)
@@ -84,8 +88,35 @@ def _jolpica(path, table, key):
     root = _object(data.get('MRData'))
     return _clean(_rows(_object(root.get(table)).get(key)))
 
+def published_calendar():
+    """Convert F1's published UTC session starts to the same shape as Jolpica."""
+    path = Path(__file__).parent / 'data' / f'calendar_{CALENDAR_YEAR}.csv'
+    races = []
+    with path.open(encoding='utf-8', newline='') as source:
+        for row in csv.DictReader(source):
+            race = {
+                'season': str(CALENDAR_YEAR), 'round': row['round'], 'raceName': row['raceName'],
+                'url': f"{CALENDAR_URL}/{row['slug']}",
+                'Circuit': {'circuitName': row['circuitName'],
+                            'Location': {'locality': row['locality'], 'country': row['country']}},
+            }
+            for key in (*SESSION_NAMES, 'Race'):
+                if row[key]:
+                    dt = datetime.fromisoformat(row[key]).astimezone(timezone.utc)
+                    start = {'date': dt.date().isoformat(), 'time': dt.strftime('%H:%M:%SZ')}
+                    if key == 'Race':
+                        race.update(start)
+                    else:
+                        race[key] = start
+            races.append(race)
+    return races
+
 @st.cache_data(ttl=300, show_spinner=False)
 def get_schedule(season):
+    if str(season) == str(CALENDAR_YEAR):
+        rows = DataRows(published_calendar())
+        rows.fetched_at = None  # Reading the bundled file is not a network refresh.
+        return rows
     return DataRows(sorted(_jolpica(str(season), 'RaceTable', 'Races'), key=lambda x: str(x.get('date') or '9999')))
 
 @st.cache_data(ttl=300, show_spinner=False)

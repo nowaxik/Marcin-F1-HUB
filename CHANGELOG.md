@@ -1,3 +1,9 @@
+# 2.3 · Kalendarz 2027 — 21.12.2026
+
+- Domyślny sezon 2027 z 24 Grand Prix, 10 sprintami i harmonogramem 120 sesji w czasie polskim.
+- Pełna lista rund i filtr sprintów, linki do oficjalnych stron F1 oraz wspólne godziny sesji w nagłówkach i szczegółach weekendu.
+- Dołączony plan sesji działa przy niedostępności API. Godziny mogą być aktualizowane przez OpenF1.
+
 # 2.3 — 27.11.2026
 
 - Poprawione wyświetlanie punktów w klasyfikacji kierowców i konstruktorów oraz w podglądzie na ekranie Start.

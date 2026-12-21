@@ -16,7 +16,7 @@ from favorites import favorite_marks
 from weekend import race_delta, route_url, weekend_stats
 
 NOW = datetime.now(timezone.utc)
-YEAR = NOW.year
+YEAR = 2026  # Exercise the historical Jolpica path independently of the bundled schedule.
 START = NOW - timedelta(minutes=10)
 END = NOW + timedelta(hours=1)
 RACE = dict(season=str(YEAR), round='1', raceName='Test Grand Prix', date=START.date().isoformat(),
@@ -48,6 +48,25 @@ def fixture_http(url, **kwargs):
     return {'MRData': {'RaceTable': {'Races': [race]}}}
 
 class DomainTests(unittest.TestCase):
+    def test_calendar_2027_official_starts_in_poland(self):
+        with patch.object(api, '_get_json', side_effect=AssertionError('unexpected HTTP')):
+            races = api.get_schedule.__wrapped__(2027)
+        self.assertEqual([r['round'] for r in races], [str(i) for i in range(1, 25)])
+        self.assertEqual([int(r['round']) for r in races if 'Sprint' in r],
+                         [1, 3, 4, 7, 8, 10, 14, 21, 23, 24])
+        expected = (
+            '14.03 16:00,21.03 19:00,04.04 07:00,11.04 08:00,18.04 09:00,02.05 22:00,'
+            '23.05 21:00,06.06 15:00,20.06 16:00,04.07 16:00,11.07 15:00,25.07 15:00,'
+            '01.08 15:00,05.09 15:00,12.09 15:00,26.09 13:00,03.10 14:00,10.10 14:00,'
+            '24.10 22:00,31.10 21:00,07.11 18:00,21.11 05:00,05.12 17:00,12.12 14:00'
+        ).split(',')
+        for race, start in zip(races, expected, strict=True):
+            sessions = d.race_sessions(race)
+            middle = ['Kwalifikacje sprintu', 'Sprint'] if 'Sprint' in race else ['FP2', 'FP3']
+            self.assertEqual([name for _, name in sessions], ['FP1', *middle, 'Kwalifikacje', 'Wyścig'])
+            self.assertEqual(sessions[-1][0].astimezone(d.WARSAW).strftime('%d.%m %H:%M'), start)
+            self.assertTrue(all(dt.year == 2027 for dt, _ in sessions))
+
     def test_live_race_never_completes_weekend(self):
         states = d.weekend_states(RACE, SESSIONS, NOW)
         self.assertEqual(states['Wyścig'][0], 'TRWA')
@@ -176,9 +195,35 @@ class ServiceTests(unittest.TestCase):
 class ScreenTests(unittest.TestCase):
     def setUp(self):
         st.cache_data.clear()
+
+    def fixture_app(self):
+        app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / 'app.py'), default_timeout=20)
+        app.query_params.update(sezon=str(YEAR))
+        return app.run()
+
+    def test_calendar_2027_offline_and_sprint_filter(self):
+        with patch.object(api, '_get_json', side_effect=api.APIError('offline')):
+            app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / 'app.py'), default_timeout=20)
+            app.query_params.update(widok='kalendarz')
+            if datetime.now(d.WARSAW).year > 2027:
+                app.query_params.update(sezon='2027')
+            app.run()
+            self.assertFalse(app.exception)
+            self.assertEqual(app.selectbox[0].value, 2027)
+            self.assertEqual(app.radio[1].value, 'Cały sezon')
+            titles = [e.label for e in app.expander if e.label.startswith('R')]
+            self.assertEqual(len(titles), 24)
+            self.assertIn('GP Bahrajnu — 14.03 · 16:00', titles[0])
+            self.assertIn('GP Las Vegas — 21.11 · 05:00', titles[21])
+            self.assertIn('GP Abu Zabi — 12.12 · 14:00', titles[-1])
+            app.radio[1].set_value('Sprinty').run()
+            self.assertFalse(app.exception)
+            self.assertEqual([e.label for e in app.expander if e.label.startswith('R')],
+                             [title for title in titles if title.endswith(' · Sprint')])
+
     def test_all_six_screens(self):
         with patch.object(api, '_get_json', side_effect=fixture_http):
-            app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / 'app.py'), default_timeout=20).run()
+            app = self.fixture_app()
             self.assertFalse(app.exception)
             for page in ['Weekend', 'Kalendarz', 'Wyniki', 'Klasyfikacje', 'Kierowcy', 'Start']:
                 app.radio[0].set_value(page).run()
@@ -198,14 +243,14 @@ class ScreenTests(unittest.TestCase):
                 raise api.APIError('standings offline')
             return fixture_http(url)
         with patch.object(api, '_get_json', side_effect=partial):
-            app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / 'app.py'), default_timeout=20).run()
+            app = self.fixture_app()
             self.assertFalse(app.exception)
             app.radio[0].set_value('Weekend').run()
             self.assertFalse(app.exception)
             self.assertTrue(any('Test Grand Prix' in item.value for item in app.markdown))
     def test_all_sources_down(self):
         with patch.object(api, '_get_json', side_effect=api.APIError('offline')):
-            app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / 'app.py'), default_timeout=20).run()
+            app = self.fixture_app()
             for page in ['Start', 'Weekend', 'Kalendarz', 'Wyniki', 'Klasyfikacje', 'Kierowcy']:
                 app.radio[0].set_value(page).run()
                 self.assertFalse(app.exception, page)
@@ -221,7 +266,7 @@ class ScreenTests(unittest.TestCase):
                 race['FirstPractice']['time'] = None
             return data
         with patch.object(api, '_get_json', side_effect=missing):
-            app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / 'app.py'), default_timeout=20).run()
+            app = self.fixture_app()
             for page in ['Weekend', 'Kalendarz', 'Wyniki']:
                 app.radio[0].set_value(page).run()
                 self.assertFalse(app.exception, page)
@@ -230,7 +275,7 @@ class ScreenTests(unittest.TestCase):
 
     def test_season_switch_requests_selected_year(self):
         with patch.object(api, '_get_json', side_effect=fixture_http) as http:
-            app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / 'app.py'), default_timeout=20).run()
+            app = self.fixture_app()
             app.selectbox[0].set_value(YEAR-1).run()
             self.assertFalse(app.exception)
             self.assertTrue(any(f'/{YEAR-1}.json' in call.args[0] for call in http.call_args_list))
@@ -286,7 +331,7 @@ class ScreenTests(unittest.TestCase):
 
     def test_favorite_selected_on_start_marks_driver_in_results(self):
         with patch.object(api, '_get_json', side_effect=fixture_http):
-            app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / 'app.py'), default_timeout=20).run()
+            app = self.fixture_app()
             next(select for select in app.selectbox if select.label == 'Ulubiony kierowca').set_value('test').run()
             self.assertFalse(app.exception)
             self.assertTrue(any('favorite-row' in item.proto.body for item in app.get('html')))
@@ -297,7 +342,7 @@ class ScreenTests(unittest.TestCase):
 
     def test_standings_rows_bypass_markdown_and_render_points(self):
         with patch.object(api, '_get_json', side_effect=fixture_http):
-            app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / 'app.py'), default_timeout=20).run()
+            app = self.fixture_app()
             for page, expected_rows in [('Start', 1), ('Klasyfikacje', 2)]:
                 app.radio[0].set_value(page).run()
                 self.assertFalse(app.exception)

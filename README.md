@@ -2,6 +2,12 @@
 
 Centrum informacji F1 w Pythonie i Streamlit: Start, Weekend Center, Kalendarz, Wyniki, Klasyfikacje i Kierowcy. Wersja 2.3 dodaje ulubionych, linki do konkretnych widoków, statystyki wyścigu i podsumowanie weekendu.
 
+## Sezon 2027
+
+Otwórz **Kalendarz**. Widok **Cały sezon** pokazuje 24 rundy, a filtr **Sprinty** wybiera 10 weekendów. Rozwiń rundę, aby sprawdzić godziny pięciu sesji w Polsce lub przejść do oficjalnej strony Grand Prix. [Pełny harmonogram 2027](KALENDARZ_2027.md) zawiera też źródła i datę weryfikacji.
+
+Lista rund i planowane godziny 2027 pochodzą z dołączonego pliku `data/calendar_2027.csv`. Każda sesja ma datę i godzinę UTC. Po instalacji harmonogram jest dostępny również przy awarii usług zewnętrznych. OpenF1 może aktualizować godziny dopasowanych sesji. Zmiany listy rund i odwołania wymagają aktualizacji pliku. Pozostałe sezony korzystają z Jolpica.
+
 ## Motyw jasny i ciemny
 
 Po uruchomieniu aplikacji otwórz menu **⋮** w prawym górnym rogu. W ustawieniach motywu wybierz **Light** (jasny), **Dark** (ciemny) lub **System**, aby dopasować wygląd do urządzenia. Motyw obejmuje także karty, harmonogram, wyniki i oznaczenia ulubionych. [Instrukcja zmiany motywu w Streamlit](https://docs.streamlit.io/get-started/fundamentals/additional-features#theming)
@@ -57,7 +63,7 @@ Zapisz plik w UTF-8. Weekend Center wczyta wpis przy następnym odświeżeniu wi
 - Błędy API, ograniczenia dostępu i limity zapytań mają komunikaty inne niż brak publikacji wyników.
 - Ostatnie poprawne odpowiedzi są zachowywane w bieżącej sesji użytkownika i jawnie oznaczane przy błędzie odświeżania. Ponowna próba po błędzie następuje najwcześniej po 60 sekundach.
 - Odświeżanie otwartego widoku co 30 sekund, szczegóły czasu pobrania w „Aktualność danych”.
-- Wybór sezonu od 2023 roku, domyślnie rok bieżący; profile pokazują ostatnie pięć startów kierowcy i czytelne DNF/DSQ.
+- Wybór sezonu od 2023 roku. Domyślnie otwiera się sezon 2027, a od 2028 roku sezon bieżący. Profile pokazują ostatnie pięć startów kierowcy i czytelne DNF/DSQ.
 - Poprawione zaokrąglanie czasu, obsługa pustych danych, linki http/https, semantyczne nagłówki i układ małych ekranów.
 
 ## Ważne zasady interpretacji danych

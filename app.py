@@ -3,9 +3,9 @@ from html import escape
 import json
 from pathlib import Path
 import streamlit as st
-from f1_api import (get_schedule, get_driver_standings, get_constructor_standings,
+from f1_api import (CALENDAR_YEAR, CALENDAR_URL, get_schedule, get_driver_standings, get_constructor_standings,
                     get_driver_race_results, get_openf1_sessions, match_openf1_sessions_to_race)
-from domain import (WARSAW, safe_int, text, session_datetime, race_sessions,
+from domain import (WARSAW, safe_int, text, race_sessions,
                     countdown, focus_race_index, build_session_options,
                     effective_sessions, weekend_states, weekend_finished, position_label, safe_url)
 from services import load_source, load_normalized_results
@@ -19,9 +19,9 @@ from ui import (apply_styles, constructor_row_html, driver_row_html, format_dura
 st.set_page_config(page_title="Marcin F1 Hub 2.3", page_icon="🏎️", layout="centered", initial_sidebar_state="collapsed")
 apply_styles()
 X_PROFILE = "https://x.com/MarcinNov"
-current_year = datetime.now(WARSAW).year
-seasons = list(range(current_year, 2022, -1))
-requested_season = safe_int(st.query_params.get("sezon"), current_year)
+default_season = max(datetime.now(WARSAW).year, CALENDAR_YEAR)
+seasons = list(range(default_season, 2022, -1))
+requested_season = safe_int(st.query_params.get("sezon"), default_season)
 requested_page = PAGES.get(st.query_params.get("widok"), "Start")
 season = st.selectbox("Sezon", seasons, index=seasons.index(requested_season) if requested_season in seasons else 0, key="season")
 render_hero(kicker=f"FORMULA 1 · SEZON {season}", title="MARCIN F1 HUB", subtitle="Kalendarz, wyniki, klasyfikacje i forma kierowców — w jednym miejscu.")
@@ -175,6 +175,11 @@ def render_page(nav, SEASON, preferences):
     saved = st.session_state.saved_sources
     st.session_state.source_info = []
     schedule = read_data("Kalendarz", get_schedule, SEASON) if nav in ("Start", "Weekend", "Kalendarz", "Wyniki") else []
+    if SEASON == CALENDAR_YEAR and schedule:
+        st.session_state.source_info.append(
+            f"[Kalendarz F1 {CALENDAR_YEAR}]({CALENDAR_URL}) · kopia z 21.12.2026. "
+            "OpenF1 aktualizuje godziny sesji, gdy są dostępne."
+        )
     driver_standings = read_data("Klasyfikacja kierowców", get_driver_standings, SEASON) if nav in ("Start", "Weekend", "Klasyfikacje", "Kierowcy") or (nav == "Wyniki" and preferences["driver"]) else []
     constructor_standings = read_data("Klasyfikacja konstruktorów", get_constructor_standings, SEASON) if nav in ("Start", "Weekend", "Klasyfikacje") or (nav == "Wyniki" and preferences["team"]) else []
     drivers = [row.get("Driver", {}) for row in driver_standings]
@@ -273,7 +278,8 @@ def render_page(nav, SEASON, preferences):
             )
             race = schedule[labels.index(selected_label)]
             share_link("weekend", SEASON, runda=str(race.get("round")))
-            sessions = race_sessions(race)
+            openf1_sessions = match_openf1_sessions_to_race(season_openf1, race)
+            sessions = effective_sessions(race, openf1_sessions)
             location = race.get("Circuit", {}).get("Location", {})
             circuit = race.get("Circuit", {}).get("circuitName", "—")
             locality = location.get("locality", "")
@@ -300,9 +306,6 @@ def render_page(nav, SEASON, preferences):
                 place,
                 date_range,
             )
-
-            openf1_sessions = match_openf1_sessions_to_race(season_openf1, race)
-            sessions = effective_sessions(race, openf1_sessions)
 
             now = datetime.now(timezone.utc)
             states = weekend_states(race, openf1_sessions, now)
@@ -446,25 +449,31 @@ def render_page(nav, SEASON, preferences):
             render_empty("Kalendarz nie jest teraz dostępny.")
         else:
             now = datetime.now(timezone.utc)
+            sprint_count = sum("Sprint" in race for race in schedule)
+            st.caption(f"Grand Prix · {len(schedule)}  |  Sprinty · {sprint_count}  |  Godziny według czasu polskiego")
             filter_mode = st.radio(
                 "Pokaż",
-                ["Najbliższe", "Cały sezon", "Zakończone", "Niepotwierdzone"],
+                ["Najbliższe", "Cały sezon", "Sprinty", "Zakończone", "Niepotwierdzone"],
+                index=1 if SEASON == CALENDAR_YEAR else 0,
+                key=f"calendar_filter_{SEASON}",
                 horizontal=True,
             )
 
             selected = []
             for race in schedule:
-                race_dt = session_datetime({"date": race.get("date"), "time": race.get("time")})
                 matched = match_openf1_sessions_to_race(season_openf1, race)
+                starts = {label: dt for dt, label in effective_sessions(race, matched)}
+                race_dt = starts.get("Wyścig")
                 states = weekend_states(race, matched, now)
                 finished = weekend_finished(states)
                 uncertain = any(state in ("NIEPOTWIERDZONA", "BRAK GODZINY") for state, _ in states.values())
-                if filter_mode == "Cały sezon" or (filter_mode == "Zakończone" and finished):
-                    selected.append(race)
-                elif filter_mode == "Najbliższe" and not finished and (race_dt is None or race_dt >= now or any(state == "TRWA" for state, _ in states.values())):
-                    selected.append(race)
-                elif filter_mode == "Niepotwierdzone" and uncertain:
-                    selected.append(race)
+                live = any(state == "TRWA" for state, _ in states.values())
+                if (filter_mode == "Cały sezon"
+                    or (filter_mode == "Sprinty" and "Sprint" in states)
+                    or (filter_mode == "Zakończone" and finished)
+                    or (filter_mode == "Najbliższe" and not finished and (race_dt is None or race_dt >= now or live))
+                    or (filter_mode == "Niepotwierdzone" and uncertain)):
+                    selected.append((race, starts, states))
 
             if filter_mode == "Najbliższe":
                 selected = selected[:6]
@@ -474,18 +483,21 @@ def render_page(nav, SEASON, preferences):
             if not selected:
                 render_empty("Brak weekendów spełniających wybrany filtr.")
 
-            for race in selected:
-                race_dt = session_datetime({"date": race.get("date"), "time": race.get("time")})
+            for race, starts, states in selected:
+                race_dt = starts.get("Wyścig")
                 location = race.get("Circuit", {}).get("Location", {})
-                matched = match_openf1_sessions_to_race(season_openf1, race)
-                states = weekend_states(race, matched, now)
                 state = "ZAKOŃCZONE" if weekend_finished(states) else "TRWA" if any(s == "TRWA" for s, _ in states.values()) else "NADCHODZI" if race_dt and race_dt > now else "NIEPOTWIERDZONE"
                 title = (
                     f"R{race.get('round', '?')} · {race.get('raceName', 'Grand Prix')} "
                     f"— {format_local_datetime(race_dt, short=True) if race_dt else ''}"
+                    f"{' · Sprint' if 'Sprint' in states else ''}"
                 )
                 with st.expander(title):
                     open_race_link("Otwórz Weekend Center", "weekend", SEASON, race)
+                    if SEASON == CALENDAR_YEAR:
+                        st.caption(f"[Harmonogram na Formula1.com]({race['url']})")
+                        if race["round"] == "17":
+                            st.caption("W ogłoszeniu kalendarza F1 uzależniła GP Turcji od homologacji toru przez FIA.")
                     st.markdown(
                         f"""
                         <div class="calendar-head">
@@ -497,7 +509,7 @@ def render_page(nav, SEASON, preferences):
                         unsafe_allow_html=True,
                     )
                     for label, (session_status, note) in states.items():
-                        dt = dict((label, dt) for dt, label in effective_sessions(race, matched)).get(label)
+                        dt = starts.get(label)
                         render_weekend_session(label, format_local_datetime(dt) if dt else "Godzina nieznana", "", session_status, note)
 
     # ============================================================
@@ -674,7 +686,7 @@ def render_page(nav, SEASON, preferences):
     st.markdown(
         """
         <div class="footer">
-            Marcin F1 Hub 2.3 · dane: Jolpica / OpenF1 · godziny: Europe/Warsaw
+            Marcin F1 Hub 2.3 · dane: Formula 1 / Jolpica / OpenF1 · godziny: Europe/Warsaw
         </div>
         """,
         unsafe_allow_html=True,
